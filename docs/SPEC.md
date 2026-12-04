@@ -359,6 +359,16 @@ WCAG AA 為止：
   JS 物件屬於 iframe 那個環境，`instanceof HTMLImageElement` 永遠是 false
 - **遮罩是黑的，明暗都一樣**（`--zoom-backdrop`）：要把圖跟底下的頁面分開。圖照原色，不調暗
 
+### 5.8 列印與匯出 PDF
+
+白底黑字，字級固定 11pt（`print.css`），粗體換成淺色模式那個 `#A2541A`。標記與註記都不印（12.11）。
+
+**紙張邊界只有一個來源：`WebPrint.run` 的 `NSPrintInfo`**（上下 18mm、左右 16mm）。
+`print.css` 不寫 `@page { margin }`：兩組並存時，開列印對話框那條路會用 NSPrintInfo 的邊界排版、
+卻照 `@page` 的版面算頁數，兩邊對不上，全文的尾巴整段印不出來。直接存檔（`saveTo`）那條路
+看不出這個問題 —— 實測一份 60 萬字的心得，存檔完整，開對話框只印到 80%～93.5%。
+這條用 `Tests/web/printcss.test.js` 擋著。
+
 ## 6. Markdown 語法
 
 markdown-it 預設 CommonMark ＋ 打開 GFM 需要的：`tables`、`strikethrough`、
