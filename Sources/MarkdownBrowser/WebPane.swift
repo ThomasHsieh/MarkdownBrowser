@@ -284,20 +284,7 @@ struct WebPane: NSViewRepresentable {
 
         func printDocument() {
             guard let webView else { return }
-            let info = NSPrintInfo.shared
-            info.topMargin = 36
-            info.bottomMargin = 36
-            info.leftMargin = 32
-            info.rightMargin = 32
-            info.horizontalPagination = .fit
-            info.isHorizontallyCentered = false
-            info.isVerticallyCentered = false
-
-            let op = webView.printOperation(with: info)
-            op.showsPrintPanel = true
-            op.showsProgressPanel = true
-            op.view?.frame = webView.bounds
-            op.run()
+            WebPrint.run(webView)
         }
     }
 }
