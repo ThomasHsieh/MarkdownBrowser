@@ -4,7 +4,7 @@
  */
 
 /* 紙張邊界只由 Swift 的 NSPrintInfo 決定（WebPrint.run），這裡不要寫 @page { margin }。
- * 兩組並存時，開列印對話框那條路會用 NSPrintInfo 的邊界排版、卻照 @page 的版面算頁數，
+ * 兩組並存時，開列印對話框那條路會照 @page 的邊界排版、卻用 NSPrintInfo 的邊界算頁數，
  * 全文的尾巴整段印不出來（docs/SPEC.md 5.8）。 */
 
 :root,

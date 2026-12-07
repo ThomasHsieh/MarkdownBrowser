@@ -15,7 +15,7 @@ enum WebPrint {
 
         let info = NSPrintInfo.shared.copy() as! NSPrintInfo
         // 18mm／16mm，跟原本寫在 print.css 的 @page 邊界一樣。邊界只能在這裡給：
-        // 兩邊各寫一組時，開列印對話框會用這裡排版、照 @page 算頁數，尾巴印不出來（SPEC 5.8）。
+        // 兩邊各寫一組時，開列印對話框會照 @page 排版、用這裡算頁數，尾巴印不出來（SPEC 5.8）。
         info.topMargin = 51
         info.bottomMargin = 51
         info.leftMargin = 45
