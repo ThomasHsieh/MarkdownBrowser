@@ -20,10 +20,11 @@ let package = Package(
             // 只會製造大量 @Sendable 樣板而換不到安全性。
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        // 主要測不碰 UI 的規則（ChapterMap、NotePositionStore），另外一組測列印存成 PDF 不是全白（WebPrint）。fixture 全部自編：真實的書是私人的，進不了公開的 repo
+        // 主要測不碰 UI 的規則（ChapterMap、NotePositionStore、EPUB 的閱讀順序），另外一組測列印存成 PDF 不是全白（WebPrint）。fixture 全部自編：真實的書是私人的，進不了公開的 repo
         .testTarget(
             name: "MarkdownBrowserTests",
-            dependencies: ["MarkdownBrowser"],
+            // ZIPFoundation：EpubSpineTests 現場組 EPUB
+            dependencies: ["MarkdownBrowser", "ZIPFoundation"],
             path: "Tests/MarkdownBrowserTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

@@ -83,8 +83,7 @@ final class EpubBook {
         let spineNode = Self.elements(opf, "//*[local-name()='spine']").first
         rightToLeft = spineNode?.attribute(forName: "page-progression-direction")?.stringValue == "rtl"
 
-        // linear="no" 的（彈出注釋之類）排到最後：連結還找得到，但不打斷閱讀順序
-        var linear: [SpineItem] = [], extra: [SpineItem] = []
+        var items: [SpineItem] = []
         var allPrePaginated = true
         for ref in Self.elements(opf, "//*[local-name()='spine']/*[local-name()='itemref']") {
             guard let idref = ref.attribute(forName: "idref")?.stringValue,
@@ -93,10 +92,9 @@ final class EpubBook {
             let spreadProp = props.split(separator: " ").first { $0.hasPrefix("page-spread-") }.map(String.init)
             let isLinear = ref.attribute(forName: "linear")?.stringValue != "no"
             if !props.contains("rendition:layout-pre-paginated") { allPrePaginated = false }
-            let entry = SpineItem(path: item.path, linear: isLinear, pageSpread: spreadProp)
-            if isLinear { linear.append(entry) } else { extra.append(entry) }
+            items.append(SpineItem(path: item.path, linear: isLinear, pageSpread: spreadProp))
         }
-        spine = linear + extra
+        spine = Self.readingOrder(items)
         fixedLayout = layout?.trimmingCharacters(in: .whitespaces) == "pre-paginated"
             || (allPrePaginated && !spine.isEmpty)
         guard !spine.isEmpty else { throw OpenError.notEpub }
@@ -151,6 +149,19 @@ final class EpubBook {
             }
         }
         return defaultViewport ?? CGSize(width: 1000, height: 1400)
+    }
+
+    // MARK: - 閱讀順序
+
+    /// spine 原本的順序 → 書那欄的閱讀順序。
+    ///
+    /// linear="no" 的（彈出注釋之類）排到最後：連結還找得到，但不打斷閱讀順序。
+    /// 例外是排在第一個 linear 項目之前的：那是書前的封面，有出版社把封面標成 linear="no"，
+    /// 一律往後搬的話封面就變成全書最後一頁（calibre 照 spine 原順序，封面仍在第一頁）。
+    static func readingOrder(_ items: [SpineItem]) -> [SpineItem] {
+        let lead = items.prefix { !$0.linear }
+        let rest = items.dropFirst(lead.count)
+        return Array(lead) + rest.filter(\.linear) + rest.filter { !$0.linear }
     }
 
     // MARK: - 書名配對
