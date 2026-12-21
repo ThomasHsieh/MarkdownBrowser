@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 建置與執行
 
+pull 只更新原始碼，不會更新安裝版。回報 pull 結果、版本或使用者說「還是這樣」時，順便比對
+`~/Applications/MarkdownBrowser.app` 的 `CFBundleShortVersionString` 與 repo；落後就提醒（或跑）
+`make install`，並確認執行中的程序已經完全結束重開，否則跑的還是舊版程式碼。
+
 自動化測試有五組，都由 `make test` 跑：章節對應（`ChapterMap`）的比對規則（fixture 是自編的目錄與心得）、
 心得閱讀位置的上限淘汰與改名搬 key（`NotePositionStore`）、EPUB 的閱讀順序（`EpubSpineTests`，現場組 EPUB）、列印存成 PDF 印得出內文（`WebPrint`），以及網頁端不碰 DOM 的決策（`Tests/web/`，
 `node --test`，沒裝 node 就略過）。網頁端要測的邏輯先抽成純函式放進獨立的檔（例如 `notepos.js`）。
