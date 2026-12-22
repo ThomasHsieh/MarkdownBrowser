@@ -134,6 +134,8 @@ struct Sidebar: View {
     static let minWidth: CGFloat = 170
 
     @ObservedObject var state: DocumentState
+    /// 已讀的心得是全 App 一份：同一個資料夾開在兩個視窗時，兩邊的側欄要一起變
+    @ObservedObject private var settings = AppSettings.shared
 
     /// 展開中的「找不到位置」標記。它們沒有位置可以捲過去，點了改成原地展開全文。
     @State private var expandedOrphans: Set<String> = []
@@ -143,12 +145,20 @@ struct Sidebar: View {
                 Section("同資料夾") {
                     ForEach(state.siblings, id: \.self) { url in
                         let isCurrent = url == state.documentURL
+                        let isRead = settings.isNoteRead(url)
                         Text(url.deletingPathExtension().lastPathComponent)
                             .lineLimit(2)
-                            .foregroundStyle(isCurrent ? Color.accentColor : Color.primary)
+                            // 正在讀的維持藍色，已讀換到別份才變灰：當場變灰會混進其他灰色的列，
+                            // 看不出自己在哪（docs/SPEC.md 5.3）
+                            .foregroundStyle(isCurrent ? Color.accentColor : isRead ? Color.secondary : Color.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .sidebarRowTap { WindowRouter.shared.open(url, in: state) }
+                            .contextMenu {
+                                Button(isRead ? "標示為未讀" : "標示為已讀") {
+                                    settings.markNote(url, read: !isRead)
+                                }
+                            }
                     }
                 }
             }

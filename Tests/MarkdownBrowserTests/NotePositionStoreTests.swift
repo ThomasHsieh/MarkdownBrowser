@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MarkdownBrowser
 
-/// 心得閱讀位置的紀錄（docs/SPEC.md 5.6）：上限淘汰與改名搬 key。
+/// 心得閱讀位置與已讀的紀錄（docs/SPEC.md 5.6）：上限淘汰、改名搬 key、已讀不會自動取消。
 /// 上限用 3 筆代替 500 筆，時間由測試給，誰新誰舊才不必等真實時間。
 @Suite struct NotePositionStoreTests {
 
@@ -70,5 +70,83 @@ import Testing
 
         let keys = Set(store.position(for: "/書/第1章.md")?.keys ?? [:].keys)
         #expect(keys == ["id", "part", "whole"])
+    }
+
+    // MARK: - 已讀
+
+    private func pos(whole: Double) -> [String: Any] { ["id": "a", "part": 0.5, "whole": whole] }
+
+    @Test func 讀過之後捲回開頭仍算已讀() {
+        var store = NotePositionStore(entries: [:], limit: 3)
+        store.set(pos(whole: 0.6), for: "/書/第1章.md", read: true, at: 100)
+        store.set(pos(whole: 0), for: "/書/第1章.md", read: false, at: 200)
+
+        #expect(store.isRead("/書/第1章.md"))
+        #expect(store.position(for: "/書/第1章.md")?["whole"] as? Double == 0)   // 位置照樣更新
+        #expect(store.readPaths == ["/書/第1章.md"])
+    }
+
+    /// 跳到後半段：位置超過一半，但網頁端說不算。存下來再讀回來，不能被當成舊紀錄推成已讀
+    @Test func 跳到後半段不算已讀() {
+        var store = NotePositionStore(entries: [:], limit: 3)
+        store.set(pos(whole: 0.8), for: "/書/第1章.md", read: false, at: 100)
+        #expect(!store.isRead("/書/第1章.md"))
+
+        let reopened = NotePositionStore(entries: store.entries, limit: 3)
+        #expect(!reopened.isRead("/書/第1章.md"))
+    }
+
+    /// 有這個功能之前存的紀錄沒有 read：停在一半之後的直接算已讀，剛好一半不算
+    @Test func 沿用舊紀錄() {
+        var store = NotePositionStore(entries: [
+            "/書/第1章.md": ["id": "a", "part": 0.5, "whole": 0.72, "t": 100.0],
+            "/書/第2章.md": ["id": "a", "part": 0.5, "whole": 0.5, "t": 100.0],
+            "/書/第3章.md": ["whole": 1, "t": 100.0],
+        ])
+        #expect(store.readPaths == ["/書/第1章.md", "/書/第3章.md"])
+
+        // 更新後第一次打開、停在開頭：舊紀錄推出來的已讀要留著
+        store.set(pos(whole: 0), for: "/書/第1章.md", read: false, at: 200)
+        #expect(store.isRead("/書/第1章.md"))
+    }
+
+    @Test func 改名時已讀跟著搬() {
+        var store = NotePositionStore(entries: [:], limit: 3)
+        store.set(pos(whole: 0.9), for: "/書/第1章.md", read: true, at: 100)
+        store.move(from: "/書/第1章.md", to: "/書/第1章_改名.md")
+
+        #expect(store.readPaths == ["/書/第1章_改名.md"])
+    }
+
+    /// 停在 95% 標成未讀：這次開著的期間再捲也不變回已讀，重新打開才恢復自動判斷
+    @Test func 標成未讀後重新打開才再自動判斷() {
+        var store = NotePositionStore(entries: [:], limit: 3)
+        store.set(pos(whole: 0.95), for: "/書/第1章.md", read: true, at: 100)
+        store.mark(read: false, for: "/書/第1章.md", at: 200)
+        store.set(pos(whole: 1), for: "/書/第1章.md", read: true, at: 300)
+        #expect(!store.isRead("/書/第1章.md"))
+
+        store.opened("/書/第1章.md")
+        #expect(!store.isRead("/書/第1章.md"))   // 打開本身不算讀過
+        store.set(pos(whole: 1), for: "/書/第1章.md", read: true, at: 400)
+        #expect(store.isRead("/書/第1章.md"))
+    }
+
+    /// 沒打開過就手動標成已讀：沒有位置可以還原，不能回一個空的位置給網頁端
+    @Test func 沒打開過也能標成已讀() {
+        var store = NotePositionStore(entries: [:], limit: 3)
+        store.mark(read: true, for: "/書/第1章.md", at: 100)
+
+        #expect(store.isRead("/書/第1章.md"))
+        #expect(store.position(for: "/書/第1章.md") == nil)
+    }
+
+    @Test func 手動標記也守上限() {
+        var store = NotePositionStore(entries: [:], limit: 2)
+        store.mark(read: true, for: "/書/第1章.md", at: 100)
+        store.mark(read: true, for: "/書/第2章.md", at: 200)
+        store.mark(read: true, for: "/書/第3章.md", at: 300)
+
+        #expect(store.readPaths == ["/書/第2章.md", "/書/第3章.md"])
     }
 }

@@ -96,6 +96,7 @@ let currentDoc = null;        // Swift 送來的路徑，回報時帶著，換�
 let restoringSince = null;    // 開檔還原開始的時間，null 是沒在還原；還原中不回報
 let restoredY = null;         // 還原時自己捲到的位置；被別人捲走就不再校正
 let restoredAny = false;      // 這次開檔有沒有還原到記住的位置（沒有紀錄就是 false）
+const origin = window.MBNotePos.scrollOrigin();   // 現在的位置是自己捲的還是跳過來的，決定算不算已讀
 
 /* 位置的記錄、還原與平滑捲動都要夾在這個範圍內，原本三處各算一次。文件比視窗短時是 0 */
 function maxScrollY() {
@@ -147,9 +148,22 @@ function canReportPosition() {
   return !!currentDoc && restoringSince === null && !bookActive();
 }
 
-function reportPosition() {
+function positionReport(opening) {
+  const position = capturePosition();
+  const read = window.MBNotePos.countsAsRead({ opening, fits: textFits(), own: origin.own, whole: position.whole });
+  return { doc: currentDoc, position, read };
+}
+
+/* 字是不是一個畫面就放得下。不能看頁面捲不捲得動：#content 底部有 12rem 留白，字全在畫面裡的
+ * 短心得照樣捲得動一截。空檔不算，那是還沒寫 */
+function textFits() {
+  const last = content.lastElementChild;
+  return !!last && window.scrollY + last.getBoundingClientRect().bottom <= window.innerHeight;
+}
+
+function reportPosition(opening) {
   if (!canReportPosition()) return;
-  toSwift({ type: 'notePosition', doc: currentDoc, position: capturePosition() });
+  toSwift({ type: 'notePosition', ...positionReport(opening) });
 }
 
 /* 開檔還原：版面穩了再對一次，然後才開始回報。期間使用者自己動過、或被同步帶走（位置不再是
@@ -165,16 +179,34 @@ function beginRestore(pos) {
       restorePosition(pos);
     }
     restoringSince = null;
-    reportPosition();
+    reportPosition(true);
   });
 }
 
 let positionTimer = null;
 window.addEventListener('scroll', () => {
+  origin.scrolled();
   if (restoringSince !== null && lastUserInput > restoringSince) { restoringSince = null; }   // 使用者接手，不再等版面
   clearTimeout(positionTimer);
-  positionTimer = setTimeout(reportPosition, 300);
+  positionTimer = setTimeout(() => reportPosition(false), 300);
 }, { passive: true });
+
+/* 自己捲的只有三種來源：滾輪與觸控板、捲動鍵、拖捲軸（書那欄轉過來的鍵在 MB.scrollKey）。
+ * 不能借用 lastUserInput：點內文、在搜尋框打字也會更新它，那些都不是在捲。
+ * 掛在 window 的冒泡階段：轉給書的翻頁鍵在 document 就 preventDefault 了，這裡看得出來。 */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+window.addEventListener('wheel', (e) => { if (e.deltaY && !e.ctrlKey) origin.userInput(); }, { passive: true });
+window.addEventListener('keydown', (e) => {
+  const t = e.target;
+  if (e.defaultPrevented || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+  if (SCROLL_KEYS.has(e.key)) origin.userInput();
+});
+/* 拖捲軸只送得出一個 mousedown，拖的過程沒有 mousemove（實測）。只能看按的位置貼不貼右緣，
+ * 不能看 target：一直顯示的捲軸是 <html>，捲動時才顯示的浮在內文上，target 是底下的內文。
+ * 那一條是內文的留白，按了沒捲動也不會算。17 是一直顯示的捲軸寬度 */
+window.addEventListener('mousedown', (e) => {
+  if (e.clientX >= window.innerWidth - 17) origin.userInput();
+});
 
 /* 由書帶動換心得（SPEC 5.6）：還原到的位置在這一章（scope 起到下一個同級以上標題之前）就留著。
  * 決策在 notepos.js（make test 測得到），這裡只量 DOM：「書要了章標題」與「心得裡找到了」要分開傳，
@@ -204,7 +236,7 @@ MB.debugLog = function (...parts) {
 /* 換檔、關窗、結束 App 時 Swift 直接拿（訊息可能來不及送到） */
 MB.notePosition = function () {
   if (!canReportPosition()) return null;
-  return { doc: currentDoc, position: capturePosition() };
+  return positionReport(false);
 };
 
 let renderedAt = 0;
@@ -213,7 +245,7 @@ MB.render = function (markdown, opts) {
   opts = opts || {};
   renderedAt = Date.now();
   // 換檔前把舊檔還沒送出的位置送出去，帶的是舊路徑，Swift 記到對的那份
-  if (positionTimer && currentDoc && opts.doc !== currentDoc) reportPosition();
+  if (positionTimer && currentDoc && opts.doc !== currentDoc) reportPosition(false);
   clearTimeout(positionTimer);
   positionTimer = null;
   if (window.MBBook) window.MBBook.deactivate();
@@ -240,6 +272,8 @@ MB.render = function (markdown, opts) {
         e.preventDefault();
         toSwift({ type: 'openExternal', url: a.href });
       });
+    } else if (href.startsWith('#')) {
+      a.addEventListener('click', () => origin.jumped());   // 瀏覽器自己跳的，不經過 reveal
     }
   });
 
@@ -249,7 +283,7 @@ MB.render = function (markdown, opts) {
 
   currentDoc = opts.doc || null;
   if (anchor) restoreAnchor(anchor);
-  else { window.scrollTo(0, 0); beginRestore(opts.position || null); }
+  else { origin.jumped(); window.scrollTo(0, 0); beginRestore(opts.position || null); }
 
   toSwift({ type: 'outline', outline: outline });
 };
@@ -280,6 +314,7 @@ MB.setFontSize = function (px) {
  * 那會停在兩頁中間。所有跳轉（同步、大綱、搜尋、標記、注腳連結）都走這裡。 */
 function reveal(el, smooth, block) {
   if (!el) return;
+  origin.jumped();
   const book = window.MBBook;
   if (book && book.paged) { book.reveal(el); return; }
   if (book && book.pdfPaged) { book.pdfReveal(el); return; }
@@ -439,7 +474,7 @@ function landSync(target, req, matched, missText) {
   // 會當成沒人動過而把剛換心得的位置拉回舊處（SPEC 5.6）
   restoredY = null;
   if (target) reveal(target, !background);
-  else window.scrollTo({ top: 0, behavior: background ? 'auto' : 'smooth' });
+  else { origin.jumped(); window.scrollTo({ top: 0, behavior: background ? 'auto' : 'smooth' }); }
   settleOn(target);
   const note = !matched && !req.quiet ? missText : null;
   if (background) { pendingSync = { el: target, toast: note }; return; }
@@ -801,6 +836,7 @@ document.addEventListener('keydown', (e) => {
 MB.scrollKey = function (k) {
   if (window.MBImgZoom.closeIfOpen()) return;   // 放大中：只關，不捲
   lastUserInput = Date.now();
+  origin.userInput();
   switch (k) {
     case 'ArrowDown': glideBy(ARROW_STEP); break;
     case 'ArrowUp': glideBy(-ARROW_STEP); break;

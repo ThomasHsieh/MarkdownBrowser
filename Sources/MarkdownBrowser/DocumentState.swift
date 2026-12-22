@@ -358,6 +358,7 @@ final class DocumentState: PaneDocument {
 
     override func didOpen(_ url: URL) {
         settings.noteOpened(url, primary: true)
+        settings.noteReopened(url)
         bridge?.setDocumentDirectory(url.deletingLastPathComponent())
         refreshSiblings()
     }
@@ -383,18 +384,19 @@ final class DocumentState: PaneDocument {
     // MARK: - 閱讀位置（docs/SPEC.md 5.6）
 
     /// 網頁端捲動停下時回報。`doc` 是它當時在讀的檔，換檔時晚到的照樣記到那一份。
-    func notePositionChanged(doc: String, position: [String: Any]) {
+    /// `read` 是這一刻算不算已讀，由網頁端判斷：是不是自己捲的只有那邊知道。
+    func notePositionChanged(doc: String, position: [String: Any], read: Bool) {
         let url = URL(fileURLWithPath: doc)
         // 改名後才到的舊路徑不記：換到新檔名前的補存帶的還是舊路徑，記了就在已經不存在的路徑上留一筆
         guard FileManager.default.fileExists(atPath: url.path) else { return }
-        settings.setNotePosition(position, for: url)
+        settings.setNotePosition(position, read: read, for: url)
     }
 
     /// 換檔、關窗、結束 App 前補存一次：最後一次捲動的回報可能還在去抖、還沒送出。
     override func prepareToCloseAsync(_ done: @escaping () -> Void) {
         guard documentURL != nil, let bridge else { super.prepareToCloseAsync(done); return }
         bridge.notePosition { [self] result in
-            if let result { notePositionChanged(doc: result.doc, position: result.position) }
+            if let result { notePositionChanged(doc: result.doc, position: result.position, read: result.read) }
             closeAfterSavingPosition(done)
         }
     }
@@ -933,7 +935,7 @@ protocol WebBridge: AnyObject {
     // 標記（docs/SPEC.md 12.8）
     func render(markdown: String, doc: String, keepScroll: Bool, highlights: [String: Any]?,
                 position: [String: Any]?)
-    func notePosition(completion: @escaping ((doc: String, position: [String: Any])?) -> Void)
+    func notePosition(completion: @escaping ((doc: String, position: [String: Any], read: Bool)?) -> Void)
     func setHighlights(_ payload: [String: Any])
     func setHighlightBanner(_ text: String?, actions: [(String, String)])
     func revealHighlight(_ id: String)

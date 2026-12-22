@@ -116,7 +116,8 @@ struct WebPane: NSViewRepresentable {
 
             case "notePosition":
                 guard let doc = body["doc"] as? String, let position = body["position"] as? [String: Any] else { return }
-                (state as? DocumentState)?.notePositionChanged(doc: doc, position: position)
+                (state as? DocumentState)?.notePositionChanged(doc: doc, position: position,
+                                                                 read: body["read"] as? Bool ?? false)
 
             case "bookToc":
                 (state as? BookPane)?.setPdfToc(body["toc"] as? [[String: Any]] ?? [])
@@ -181,12 +182,12 @@ struct WebPane: NSViewRepresentable {
 
         /// 換檔、關窗、結束 App 時直接拿目前位置：網頁端的訊息可能來不及送到。
         /// 還原中（版面未穩）網頁端回 null。
-        func notePosition(completion: @escaping ((doc: String, position: [String: Any])?) -> Void) {
+        func notePosition(completion: @escaping ((doc: String, position: [String: Any], read: Bool)?) -> Void) {
             guard ready, let webView else { completion(nil); return }
             webView.evaluateJavaScript("MB.notePosition()") { result, _ in
                 guard let body = result as? [String: Any], let doc = body["doc"] as? String,
                       let position = body["position"] as? [String: Any] else { completion(nil); return }
-                completion((doc, position))
+                completion((doc, position, body["read"] as? Bool ?? false))
             }
         }
 

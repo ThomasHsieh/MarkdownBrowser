@@ -86,8 +86,16 @@ final class AppSettings: ObservableObject {
     /// 每份心得的閱讀位置（docs/SPEC.md 5.6），跟書分開存。上限與改名的規則在 `NotePositionStore`。
     /// 不存在的檔不主動掃：外接硬碟、雲端硬碟沒掛上時會把還在的檔當成已刪除
     private var notePositions: NotePositionStore {
-        didSet { defaults.set(notePositions.entries, forKey: Keys.notePositions) }
+        didSet {
+            defaults.set(notePositions.entries, forKey: Keys.notePositions)
+            let read = notePositions.readPaths
+            if read != readNotes { readNotes = read }
+        }
     }
+
+    /// 已讀的心得路徑，每個視窗的側欄都看這一份。另外拿出來、有變才發：直接把 `notePositions`
+    /// 設成 @Published 的話，每次捲動停下來存位置，側欄與選單就整個重畫一次。
+    @Published private(set) var readNotes: Set<String> = []
 
     /// 上次讀的檔。啟動時若沒有 Finder 指定的檔案，就還原這一份。
     var lastDocumentURL: URL? {
@@ -160,6 +168,7 @@ final class AppSettings: ObservableObject {
         bookPositions = defaults.dictionary(forKey: Keys.bookPositions) as? [String: [String: Any]] ?? [:]
         notePositions = NotePositionStore(
             entries: defaults.dictionary(forKey: Keys.notePositions) as? [String: [String: Any]] ?? [:])
+        readNotes = notePositions.readPaths   // init 裡不會觸發 didSet
 
         recentDocuments = (defaults.stringArray(forKey: Keys.recents) ?? [])
             .map { URL(fileURLWithPath: $0) }
@@ -237,11 +246,23 @@ final class AppSettings: ObservableObject {
 
     func notePosition(for note: URL) -> [String: Any]? { notePositions.position(for: note.path) }
 
-    func setNotePosition(_ position: [String: Any], for note: URL) {
+    func setNotePosition(_ position: [String: Any], read: Bool, for note: URL) {
         // UserDefaults 存不了 NSNull
         notePositions.set(position.filter { !($0.value is NSNull) }, for: note.path,
-                          at: Date().timeIntervalSince1970)
+                          read: read, at: Date().timeIntervalSince1970)
     }
+
+    /// 側欄列出的路徑沒解析過捷徑，存的 key 是開檔時解析過的，比對前要先解析。
+    func isNoteRead(_ note: URL) -> Bool { readNotes.contains(note.resolvingSymlinksInPath().path) }
+
+    /// 側欄右鍵選單的手動切換（docs/SPEC.md 5.6）。
+    func markNote(_ note: URL, read: Bool) {
+        notePositions.mark(read: read, for: note.resolvingSymlinksInPath().path,
+                           at: Date().timeIntervalSince1970)
+    }
+
+    /// 打開一份心得：手動標成未讀的，從這次開始重新自動判斷。
+    func noteReopened(_ note: URL) { notePositions.opened(note.path) }
 
     /// 心得在 App 開著時被改名：位置跟著搬。
     func moveNotePosition(from old: URL, to new: URL) {
